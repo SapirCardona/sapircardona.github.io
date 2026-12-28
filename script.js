@@ -50,11 +50,19 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
     }
   }, { passive: true });
 
-  // Count 60 seconds of visible-page time; pause the timer while the tab is hidden.
-  const thresholdMs = 60000;
+  // Record cumulative visible-page milestones; hidden tabs do not accrue time.
+  const thresholds = [10, 30, 60, 120];
   let visibleMs = 0;
   let visibleSince = null;
   let timer = null;
+
+  function recordReached() {
+    for (const seconds of thresholds) {
+      if (visibleMs >= seconds * 1000) {
+        track('engaged_' + seconds + 's', 'Visible for ' + seconds + ' seconds', true);
+      }
+    }
+  }
 
   function pauseTimer() {
     if (timer !== null) clearTimeout(timer);
@@ -63,32 +71,25 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
       visibleMs += performance.now() - visibleSince;
       visibleSince = null;
     }
+    recordReached();
   }
 
   function resumeTimer() {
-    if (document.visibilityState !== 'visible' || once.has('engaged_60s')) return;
+    if (document.visibilityState !== 'visible' || visibleSince !== null) return;
+    const next = thresholds.find(seconds => !once.has('engaged_' + seconds + 's'));
+    if (next === undefined) return;
     visibleSince = performance.now();
     timer = setTimeout(() => {
       pauseTimer();
-      if (visibleMs >= thresholdMs) {
-        track('engaged_60s', 'Visible for 60 seconds', true);
-      } else {
-        resumeTimer();
-      }
-    }, Math.max(0, thresholdMs - visibleMs));
+      resumeTimer();
+    }, Math.max(0, next * 1000 - visibleMs));
   }
 
   document.addEventListener('visibilitychange', () => {
     pauseTimer();
-    if (visibleMs >= thresholdMs) {
-      track('engaged_60s', 'Visible for 60 seconds', true);
-    } else {
-      resumeTimer();
-    }
+    resumeTimer();
   });
   window.addEventListener('pagehide', pauseTimer);
-  window.addEventListener('pageshow', () => {
-    if (visibleSince === null) resumeTimer();
-  });
+  window.addEventListener('pageshow', resumeTimer);
   resumeTimer();
 })();
