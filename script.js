@@ -10,3 +10,85 @@ function closeMenu(){nav.classList.remove("open");menu.setAttribute("aria-expand
 menu.addEventListener("click",()=>{const open=nav.classList.toggle("open");menu.setAttribute("aria-expanded",String(open))});
 nav.querySelectorAll("a").forEach(a=>a.addEventListener("click",closeMenu));
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
+
+
+// Privacy-friendly portfolio events. GoatCounter continues to handle pageviews and UTM campaigns.
+(() => {
+  const pending = [];
+  const once = new Set();
+  const counterScript = document.querySelector('script[data-goatcounter]');
+
+  function flush() {
+    const counter = window.goatcounter;
+    if (!counter || typeof counter.count !== 'function') return;
+    while (pending.length) {
+      const event = pending.shift();
+      try { counter.count(event); } catch (_) { /* Analytics must never interrupt the site. */ }
+    }
+  }
+
+  function track(path, title, oncePerPage = false) {
+    if (oncePerPage && once.has(path)) return;
+    if (oncePerPage) once.add(path);
+    pending.push({ path, title, event: true });
+    flush();
+  }
+
+  if (counterScript) counterScript.addEventListener('load', flush, { once: true });
+
+  // Only outbound contact actions, not navigation to the Contact section.
+  document.querySelectorAll('a[href="https://www.linkedin.com/in/sapir-cardona/"]').forEach(link => {
+    link.addEventListener('click', () => track('contact_click_linkedin', 'Contact click: LinkedIn'));
+  });
+
+  // Measure actual scrolling through 90% of the scrollable page, once per page load.
+  window.addEventListener('scroll', () => {
+    const root = document.scrollingElement || document.documentElement;
+    const total = root.scrollHeight - root.clientHeight;
+    if (total > 0 && root.scrollTop / total >= 0.9) {
+      track('scroll_90', 'Scrolled 90% of page', true);
+    }
+  }, { passive: true });
+
+  // Count 60 seconds of visible-page time; pause the timer while the tab is hidden.
+  const thresholdMs = 60000;
+  let visibleMs = 0;
+  let visibleSince = null;
+  let timer = null;
+
+  function pauseTimer() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (visibleSince !== null) {
+      visibleMs += performance.now() - visibleSince;
+      visibleSince = null;
+    }
+  }
+
+  function resumeTimer() {
+    if (document.visibilityState !== 'visible' || once.has('engaged_60s')) return;
+    visibleSince = performance.now();
+    timer = setTimeout(() => {
+      pauseTimer();
+      if (visibleMs >= thresholdMs) {
+        track('engaged_60s', 'Visible for 60 seconds', true);
+      } else {
+        resumeTimer();
+      }
+    }, Math.max(0, thresholdMs - visibleMs));
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    pauseTimer();
+    if (visibleMs >= thresholdMs) {
+      track('engaged_60s', 'Visible for 60 seconds', true);
+    } else {
+      resumeTimer();
+    }
+  });
+  window.addEventListener('pagehide', pauseTimer);
+  window.addEventListener('pageshow', () => {
+    if (visibleSince === null) resumeTimer();
+  });
+  resumeTimer();
+})();
